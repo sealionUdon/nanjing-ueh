@@ -68,7 +68,7 @@ def main():
     plt.rcParams.update({"axes.unicode_minus": False, "figure.figsize": (16/2.54, 3.9),
                          "font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
     annual = pd.read_csv(OUT / ANNUAL)
-    annual = annual[(annual["阈值口径"] == "25项探索") & (annual["情景"] == "含假设值")]
+    annual = annual[(annual["阈值口径"] == "25项探索") & (annual["情景"] == "实测")]
     annual = annual.set_index("年份").loc[YEARS]
     if not annual.index.is_unique:
         raise ValueError("所选情景每年应只有一条年度结果")

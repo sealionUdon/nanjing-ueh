@@ -1,4 +1,8 @@
-"""南京城市生态系统健康物元评价，可从任意目录直接运行。"""
+"""南京城市生态系统健康物元评价，可从任意目录直接运行。
+
+X25 五年实测值由南京市卫生健康委员会工作人员提供，未见于公开出版的统计年鉴或公报，
+属未公开来源数据；逐项来源见指标表的「数据出处」。
+"""
 import numpy as np
 import pandas as pd
 
@@ -48,20 +52,20 @@ def indicator_scores(data, weights, thresholds):
 
 
 def summarize(scores):
-    """分别按阈值口径和假设值情景汇总；组内和年内分别归一化。"""
+    """用同一实测序列比较两种阈值口径；组内和年内分别归一化。"""
+    require(not scores.is_assumed.any(), '实测情景不能纳入标记为假设值的观测')
     records = []
     for year, annual in scores.groupby('年份'):
-        for policy, eligible in [('25项探索', annual), ('仅原经典域', annual[annual['阈值策略'] == 'Table3'])]:
-            for scenario, rows in [('含假设值', eligible), ('剔除假设值', eligible[~eligible.is_assumed])]:
-                values = np.average(rows[GRADES], axis=0, weights=rows['原权重'])
-                record = {'年份': year, '阈值口径': policy, '情景': scenario, '参与项数': len(rows),
-                          '假设值项数': rows.is_assumed.sum(), '原权重合计': rows['原权重'].sum(),
-                          **dict(zip(GRADES, values)), '判定等级': GRADES[values.argmax()]}
-                for group, subset in rows.groupby('分组'):
-                    group_scores = np.average(subset[GRADES], axis=0, weights=subset['原权重'])
-                    record[f'{group}_得分'] = group_scores.max()
-                    record[f'{group}_等级'] = GRADES[group_scores.argmax()]
-                records.append(record)
+        for policy, rows in [('25项探索', annual), ('仅原经典域', annual[annual['阈值策略'] == 'Table3'])]:
+            values = np.average(rows[GRADES], axis=0, weights=rows['原权重'])
+            record = {'年份': year, '阈值口径': policy, '情景': '实测', '参与项数': len(rows),
+                      '假设值项数': rows.is_assumed.sum(), '原权重合计': rows['原权重'].sum(),
+                      **dict(zip(GRADES, values)), '判定等级': GRADES[values.argmax()]}
+            for group, subset in rows.groupby('分组'):
+                group_scores = np.average(subset[GRADES], axis=0, weights=subset['原权重'])
+                record[f'{group}_得分'] = group_scores.max()
+                record[f'{group}_等级'] = GRADES[group_scores.argmax()]
+            records.append(record)
     return pd.DataFrame(records)
 
 
@@ -78,4 +82,4 @@ def run(data_dir=ROOT / 'data', output_dir=ROOT / 'outputs'):
 
 
 if __name__ == '__main__':
-    print(run().pivot(index='年份', columns=['阈值口径', '情景'], values='判定等级').to_string())
+    print(run().pivot(index='年份', columns='阈值口径', values='判定等级').to_string())

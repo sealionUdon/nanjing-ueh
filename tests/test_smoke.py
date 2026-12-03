@@ -5,7 +5,7 @@ import numpy as np
 
 from src.evaluate import correlations, indicator_scores, summarize
 from src.fuzzy import membership
-from src.io_utils import GRADES, load_data
+from src.io_utils import GRADES, YEARS, load_data
 
 
 class SmokeTest(unittest.TestCase):
@@ -32,24 +32,38 @@ class SmokeTest(unittest.TestCase):
         self.assertEqual(edge.argmax(), 4)
         self.assertAlmostEqual(membership(1.2, bounds).sum(), 1)
 
-    def test_scenarios(self):
-        """逐年独立复算，不把实测的 X25 一并剔除。"""
+    def test_confirmed_observations(self):
+        data, _, _ = load_data()
+        self.assertTrue(data.loc[['X7', 'X21', 'X25'], '状态'].eq('已确认').all())
+        np.testing.assert_array_equal(data.loc['X25', YEARS].astype(float), [1.94, 1.80, 1.66, 1.35, 1.30])
+
+    def test_measured_summary(self):
+        """两种阈值口径逐年独立复算，每年都纳入实测 X25。"""
         scores = indicator_scores(*load_data())
         self.assertEqual(len(scores), 125)
         self.assertFalse(scores.duplicated(['编号', '年份']).any())
-        assumed = scores[scores.is_assumed]
-        self.assertEqual(set(zip(assumed['编号'], assumed['年份'])), {('X25', str(year)) for year in range(2021, 2025)})
+        self.assertFalse(scores.is_assumed.any())
         self.assertTrue(np.isfinite(scores[GRADES]).all().all())
         self.assertTrue(((scores[GRADES] >= -1) & (scores[GRADES] <= 0.500000000001)).all().all())
         annual = summarize(scores)
-        self.assertEqual(len(annual), 20)
+        expected_keys = {(year, policy) for year in YEARS for policy in ('25项探索', '仅原经典域')}
+        self.assertEqual(set(zip(annual['年份'], annual['阈值口径'])), expected_keys)
+        self.assertEqual(len(annual), len(expected_keys))
+        self.assertTrue(annual['情景'].eq('实测').all())
+        self.assertTrue(annual['假设值项数'].eq(0).all())
         for _, result in annual.iterrows():
             rows = scores[scores['年份'] == result['年份']]
             if result['阈值口径'] == '仅原经典域':
                 rows = rows[~rows['编号'].isin(['X3', 'X13'])]
-            if result['情景'] == '剔除假设值':
-                rows = rows[~rows.is_assumed]
+            self.assertIn('X25', set(rows['编号']))
             self.assertEqual(result['参与项数'], len(rows))
+            self.assertAlmostEqual(result['原权重合计'], 0.8923 if result['阈值口径'] == '25项探索' else 0.7847)
             expected = rows[GRADES].mul(rows['原权重'], axis=0).sum() / rows['原权重'].sum()
             np.testing.assert_allclose(result[GRADES].astype(float), expected)
             self.assertEqual(result['判定等级'], expected.idxmax())
+
+    def test_rejects_assumed_observation(self):
+        scores = indicator_scores(*load_data())
+        scores.loc[scores.index[0], 'is_assumed'] = True
+        with self.assertRaisesRegex(ValueError, '实测情景'):
+            summarize(scores)
